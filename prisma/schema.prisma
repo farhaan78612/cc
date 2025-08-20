@@ -1,0 +1,298 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String         @id @default(uuid())
+  email             String         @unique
+  password          String
+  fullName          String
+  phone             String?
+  countryCode       String         @default("+27")
+  role              UserRole       @default(resident)
+
+  // Relationships
+  managedComplexes  Complex[]      @relation("ComplexManager")
+  ownedUnits        Unit[]         @relation("UnitOwner")
+  residingUnits     Unit[]         @relation("UnitResident")
+  trusteeMember     Complex[]      @relation("ComplexTrustee")
+  reportedIssues    Issue[]        @relation("IssueReporter")
+  uploadedDocuments Document[]     @relation("DocumentUploader")
+  bookings          Booking[]      @relation("BookingUser")
+  approvedBookings  Booking[]      @relation("BookingApprover")
+  sentNotifications Notification[] @relation("NotificationSender")
+  createdResolutions Resolution[]  @relation("ResolutionCreator")
+  votes             Vote[]         @relation("VoteCreator")
+  ballots           Ballot[]       @relation("BallotVoter")
+  pushSubscriptions PushSubscription[] @relation("UserSubscription")
+
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+}
+
+model Complex {
+  id              String         @id @default(uuid())
+  name            String
+  address         String
+
+  // Relationships
+  managingAgent   User           @relation("ComplexManager", fields: [managingAgentId], references: [id], onDelete: Cascade)
+  managingAgentId String
+  trustees        User[]         @relation("ComplexTrustee")
+  units           Unit[]
+  issues          Issue[]
+  documents       Document[]
+  amenities       Amenity[]
+  notifications   Notification[]
+  resolutions     Resolution[]
+  votes           Vote[]
+  pushSubscriptions PushSubscription[] @relation("ComplexSubscription")
+
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+}
+
+model Unit {
+  id                String    @id @default(uuid())
+  complex           Complex   @relation(fields: [complexId], references: [id], onDelete: Cascade)
+  complexId         String
+  unitNumber        String
+  participationQuota Decimal   @db.Decimal(5, 2)
+
+  owner             User?     @relation("UnitOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  ownerId           String?
+  resident          User?     @relation("UnitResident", fields: [residentId], references: [id], onDelete: SetNull)
+  residentId        String?
+
+  numberOfResidents Int?
+  parkingSpots      Json      @default("[]")   // ✅ Changed from String[]
+  pets              String?
+  issues            Issue[]
+
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([complexId, unitNumber])
+}
+
+model Issue {
+  id          String    @id @default(uuid())
+  complex     Complex   @relation(fields: [complexId], references: [id], onDelete: Cascade)
+  complexId   String
+  unit        Unit      @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  unitId      String
+  reportedBy  User      @relation("IssueReporter", fields: [reportedById], references: [id], onDelete: Cascade)
+  reportedById String
+  issueCode   String    @unique
+  category    String
+  location    String
+  title       String
+  description String
+  images      Json      @default("[]")   // ✅ Changed from String[]
+  status      IssueStatus @default(pending)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([complexId, status])
+  @@index([unitId, createdAt(sort: Desc)])
+}
+
+model Document {
+  id          String    @id @default(uuid())
+  title       String
+  description String?
+  filePath    String
+  fileSize    Int
+  complex     Complex   @relation(fields: [complexId], references: [id], onDelete: Cascade)
+  complexId   String
+  uploadedBy  User      @relation("DocumentUploader", fields: [uploadedById], references: [id], onDelete: Cascade)
+  uploadedById String
+  votes       Vote[]
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([complexId])
+}
+
+model Amenity {
+  id          String        @id @default(uuid())
+  name        String
+  description String?
+  complex     Complex       @relation(fields: [complexId], references: [id], onDelete: Cascade)
+  complexId   String
+  availability String
+  bookings    Booking[]
+
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+}
+
+model Booking {
+  id          String    @id @default(uuid())
+  amenity     Amenity   @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+  amenityId   String
+  user        User      @relation("BookingUser", fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  bookingDate DateTime
+  startTime   String  
+  endTime     String  
+  status      BookingStatus @default(pending)
+  approvedBy  User?     @relation("BookingApprover", fields: [approvedById], references: [id])
+  approvedById String?
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([amenityId, bookingDate])
+  @@index([userId, status])
+}
+
+model Notification {
+  id              String        @id @default(uuid())
+  heading         String            
+  text            String               
+  isUrgent        Boolean       @default(false)
+  complex         Complex       @relation(fields: [complexId], references: [id], onDelete: Cascade)
+  complexId       String
+  sentBy          User          @relation("NotificationSender", fields: [sentById], references: [id], onDelete: Cascade)
+  sentById        String
+  recipients      Json          @default("[]")   // ✅ Changed from String[]
+  sentToAll       Boolean       @default(false) 
+  sentAt          DateTime      @default(now())
+
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([complexId])
+  @@index([complexId, sentToAll])
+}
+
+model PushSubscription {
+  id          String    @id @default(uuid())
+  userId      String
+  complexId   String
+  deviceToken String    @unique
+  platform    String    
+  active      Boolean   @default(true)
+
+  user        User      @relation("UserSubscription", fields: [userId], references: [id], onDelete: Cascade)
+  complex     Complex   @relation("ComplexSubscription", fields: [complexId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([complexId])
+  @@index([deviceToken])
+}
+
+model Vote {
+  id               String        @id @default(uuid())
+  title            String
+  description      String
+  complex          Complex       @relation(fields: [complexId], references: [id], onDelete: Cascade)
+  complexId        String
+  createdBy        User          @relation("VoteCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdById      String
+  resolution       Resolution?   @relation("ResolutionVotes", fields: [resolutionId], references: [id], onDelete: SetNull)
+  resolutionId     String?
+  resolutionType   ResolutionType
+  startDate        DateTime
+  endDate          DateTime
+  status           VoteStatus    @default(ACTIVE)
+  supportingDocs   Document[]
+  ballots          Ballot[]
+  notificationSent Boolean       @default(false)
+  resultsReport    String?
+
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([complexId, status])
+  @@index([startDate, endDate])
+}
+
+model Ballot {
+  id          String    @id @default(uuid())
+  vote        Vote      @relation(fields: [voteId], references: [id], onDelete: Cascade)
+  voteId      String
+  voter       User      @relation("BallotVoter", fields: [voterId], references: [id], onDelete: Cascade)
+  voterId     String
+  voteChoice  VoteChoice
+  voteWeight  Decimal   @db.Decimal(5, 2) 
+  submittedAt DateTime  @default(now())
+  confirmed   Boolean   @default(false)
+  confirmedAt DateTime?
+
+  @@unique([voteId, voterId])
+  @@index([voteId, voteChoice])
+}
+
+model Resolution {
+  id               String        @id @default(uuid())
+  title            String
+  description      String
+  complex          Complex       @relation(fields: [complexId], references: [id], onDelete: Cascade)
+  complexId        String
+  createdBy        User          @relation("ResolutionCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdById      String
+  resolutionType   ResolutionType
+  status           ResolutionStatus @default(DRAFT)
+  votes            Vote[]        @relation("ResolutionVotes")
+
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([complexId, status])
+}
+
+enum UserRole {
+  managingAgent
+  resident
+  owner
+  trustee
+}
+
+enum ResolutionType {
+  ORDINARY     // 50% + 1
+  SPECIAL      // 75%
+  UNANIMOUS    // 100%
+}
+
+enum VoteStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum VoteChoice {
+  FOR
+  AGAINST
+  ABSTAIN
+}
+
+enum BookingStatus {
+  pending
+  approved
+  denied
+  cancelled
+}
+
+enum IssueStatus {
+  pending
+  urgent
+  resolved
+}
+
+enum ResolutionStatus {
+  DRAFT
+  PUBLISHED
+  APPROVED
+  REJECTED
+}
